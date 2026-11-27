@@ -44,4 +44,70 @@ async function saveOfficer(e){e.preventDefault();loading(true);try{await call('s
 async function saveSettings(e){e.preventDefault();loading(true);try{await call('saveSettings',token,{village_name:$('sVillage').value,rate_per_unit:$('sRate').value,service_fee:$('sFee').value,promptpay_id:$('sPromptpay').value});await loadData();alert('บันทึกการตั้งค่าแล้ว')}catch(x){alert(x.message)}finally{loading(false)}}
 function isPreview(){return ['localhost','127.0.0.1'].includes(location.hostname)}function demoData(){const rows=[['56/2','สมชาย ใจดี','W-003458',15,150,'PAID'],['56/3','สุวภา พรมมา','W-003459',12,120,'PAID'],['57/1','ประเสริฐ มูลดี','W-003460',18,180,'UNPAID'],['57/2','บุญมี แก้วคำ','W-003461',10,100,'PAID'],['58/1','จรูญ ทองสุข','W-003462',22,220,'UNPAID']].map((x,i)=>({house_no:x[0],resident_name:x[1],meter_id:x[2],units_used:x[3],total_amount:x[4],payment_status:x[5],billing_month:'2026-11',image_url:'',gps_lat:'13.7563',gps_lng:'100.5018',officer_name:'สมชาย ใจดี',invoice_id:'INV-DEMO'+i}));return {summary:{collected:370,unpaid:400,units:77,completion:60,total_records:5,paid_records:3},rows,monthly:[{month:'2026-06',amount:89000},{month:'2026-07',amount:101000},{month:'2026-08',amount:112000},{month:'2026-09',amount:110000},{month:'2026-10',amount:118000},{month:'2026-11',amount:125400}],settings:{village_name:'ระบบจัดเก็บค่าน้ำประปาหมู่บ้าน',rate_per_unit:'10',service_fee:'0',promptpay_id:''},officers:[{display_name:'สมชาย ใจดี',line_user_id:'U-DEMO',role:'ADMIN',status:'ACTIVE'}],households:rows.map((r,i)=>({house_id:r.house_no,first_name:r.resident_name.split(' ')[0],last_name:r.resident_name.split(' ')[1]||'',address:'หมู่ 3 ตำบลตัวอย่าง',meter_id:r.meter_id,previous_reading:120+i*10,qr_payload:r.house_no,line_user_id:''}))}}
 function applyMonth(){$('month').value=$('monthTop').value;if(isPreview()){render();return}loadData()}function loading(v){$('loading')?.classList.toggle('hidden',!v)}function num(x){return Number(x||0).toLocaleString('th-TH')}function money(x){return Number(x||0).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2})}boot();
+</script>
+<script>
+// Keep the same navigation on desktop and mobile.
+const dashboardViews = ['dashboard','records','outstanding','reports','settings','households','officers'];
+const navigationLabels = {dashboard:'ภาพรวม',records:'รายการจัดเก็บ',outstanding:'ค้างชำระ',reports:'รายงาน',settings:'ตั้งค่า',households:'ผู้ใช้น้ำ',officers:'เจ้าหน้าที่'};
+const navigationIcons = ['⌂','☷','◷','▥','⚙'];
+const mainViews = dashboardViews.slice(0,5);
+const menu = document.querySelector('.nav');
+menu.replaceChildren(...mainViews.map((view,index)=>{
+  const button=document.createElement('button');
+  button.dataset.view=view;
+  button.textContent=`${navigationIcons[index]} ${navigationLabels[view]}`;
+  button.onclick=()=>switchView(view);
+  return button;
+}));
+$('mobileNav').replaceChildren(...mainViews.map(view=>new Option(navigationLabels[view],view)));
+$('settings').insertAdjacentHTML('afterbegin','<div class="panel"><h2>จัดการข้อมูล</h2><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn secondary" onclick="switchView(\'households\')">ผู้ใช้น้ำ</button><button class="btn secondary" onclick="switchView(\'officers\')">เจ้าหน้าที่</button></div></div>');
+for(const view of ['households','officers']) $(''+view).insertAdjacentHTML('afterbegin','<button class="btn secondary" style="margin-bottom:12px" onclick="switchView(\'settings\')">กลับไปตั้งค่า</button>');
+$('records').insertAdjacentHTML('afterend',`
+  <section id="outstanding" class="hidden"><h1 class="title">ค้างชำระ</h1><div class="panel"><h2 id="outstandingSummary" aria-live="polite"></h2><div id="outstandingRows"></div></div></section>
+  <section id="reports" class="hidden"><h1 class="title">รายงาน</h1><div class="panel"><div class="toolbar"><h2>รายได้จากการจัดเก็บรายเดือน</h2><button class="btn secondary" onclick="exportMonthly()">ส่งออก CSV สำหรับ Excel</button></div><div id="reportRows"></div></div></section>
+`);
+let outstandingRequest=0;
+switchView = function(view){
+  dashboardViews.forEach(key=>$(key).classList.toggle('hidden',key!==view));
+  const active=mainViews.includes(view)?view:'settings';
+  menu.querySelectorAll('button').forEach(button=>{
+    const selected=button.dataset.view===active;
+    button.classList.toggle('active',selected);
+    if(selected) button.setAttribute('aria-current','page'); else button.removeAttribute('aria-current');
+  });
+  $('mobileNav').value=active;
+  if(view==='outstanding') loadOutstanding();
+  if(view==='reports') renderReports();
+  scrollTo(0,0);
+};
+async function loadOutstanding(){
+  const request=++outstandingRequest;
+  $('outstandingSummary').textContent='กำลังโหลดข้อมูล…';
+  $('outstandingRows').textContent='';
+  try{
+    const month=$('monthTop').value;
+    let result;
+    if(isPreview()){
+      const rows=demoData().rows.filter(row=>row.payment_status==='UNPAID'&&(!month||row.billing_month===month));
+      result={rows,summary:{unpaid:rows.reduce((total,row)=>total+row.total_amount,0),total_records:rows.length}};
+    }else result=await call('getAdminDashboard',token,{status:'UNPAID',month});
+    if(request!==outstandingRequest)return;
+    $('outstandingSummary').textContent=`ค้างชำระ ${money(result.summary.unpaid)} บาท · ${num(result.summary.total_records)} รายการ`;
+    $('outstandingRows').innerHTML=table(result.rows);
+  }catch(error){if(request===outstandingRequest)$('outstandingSummary').textContent=error.message;}
+}
+function renderReports(){
+  const rows=data?.monthly||[];
+  $('reportRows').innerHTML=rows.length?`<div class="tablewrap"><table><thead><tr><th scope="col">รอบเดือน</th><th scope="col">ยอดจัดเก็บ (บาท)</th></tr></thead><tbody>${rows.map(row=>`<tr><td>${esc(row.month)}</td><td>${money(row.amount)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">ยังไม่มีข้อมูลรายเดือน</div>';
+}
+function exportMonthly(){
+  const csv='\ufeffเดือน,รายได้ (บาท)\r\n'+(data?.monthly||[]).filter(row=>/^\d{4}-\d{2}$/.test(row.month)).map(row=>`${row.month},${Number(row.amount).toFixed(2)}`).join('\r\n');
+  const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+  const link=document.createElement('a');link.href=url;link.download='prapa-kha-monthly.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+const baseApplyMonth=applyMonth;
+applyMonth=function(){if(!$('outstanding').classList.contains('hidden'))loadOutstanding();else baseApplyMonth();};
+const baseRender=render;
+render=function(){baseRender();if(!$('reports').classList.contains('hidden'))renderReports();};
+switchView('dashboard');
 </script></body></html>
