@@ -80,6 +80,45 @@
     function renderGps(id,g){const el=$(id);el.className='gps';el.textContent=`✓ GPS ${g.lat.toFixed(6)}, ${g.lng.toFixed(6)} (±${Math.round(g.accuracy)} ม.)`}
     function stopCamera(){if(state.scanTimer)cancelAnimationFrame(state.scanTimer);state.scanTimer=null;if(state.stream)state.stream.getTracks().forEach(t=>t.stop());state.stream=null}
     function isPreview(){return ['localhost','127.0.0.1'].includes(location.hostname)}function show(id){['unauthorized','home','scan','verify','meter','reading','invoice','done'].forEach(x=>$(x).classList.toggle('hidden',x!==id));scrollTo(0,0)}function busy(t){$('loadingText').textContent=t;$('loading').classList.remove('hidden')}function hideLoading(){$('loading').classList.add('hidden')}function error(id,t){$(id).innerHTML=`<div class="notice error">${esc(t)}</div>`}function num(x){return Number(x||0).toLocaleString('th-TH')}function money(x){return Number(x||0).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2})}function closeLiff(){stopCamera();if(typeof liff!=='undefined'&&liff.isInClient())liff.closeWindow();else show('home')}
+    let menuEntryPending=true;
+    const showScreen=show;
+    function richMenuAction(){
+      const query=new URLSearchParams(location.search);
+      const direct=query.get('action');
+      if(direct)return direct;
+      const statePath=query.get('liff.state')||'';
+      const separator=statePath.indexOf('?');
+      return separator<0?'':new URLSearchParams(statePath.slice(separator+1)).get('action');
+    }
+    function prepareRichMenuEntry(action){
+      if(!['scan','photo'].includes(action))return;
+      const panel=document.createElement('section');
+      panel.className='card';
+      const title=document.createElement('h2');
+      title.textContent=action==='photo'?'ถ่ายรูปมิเตอร์':'สแกน QR Code';
+      panel.append(title);
+      if(action==='photo'){
+        const form=document.createElement('form');
+        form.innerHTML='<label class="field"><span>รหัสบ้านหรือเลขมิเตอร์</span><input name="meterCode" required autocomplete="off"></label><button class="btn full" type="submit">ค้นหาบ้านเพื่อถ่ายรูป</button>';
+        form.onsubmit=async event=>{
+          event.preventDefault();
+          const code=form.elements.meterCode.value.trim();
+          if(!code)return;
+          busy('กำลังขอพิกัด GPS…');
+          try{state.gps=await getGps();await lookup(code);}catch(error){alert(error.message);}finally{hideLoading();}
+        };
+        panel.append(form);
+      }else{
+        const hint=document.createElement('p');
+        hint.textContent='กดสแกนด้านล่าง แล้วอนุญาตให้ใช้กล้องและตำแหน่ง';
+        panel.append(hint);
+      }
+      $('home').prepend(panel);
+    }
+    show=function(id){
+      if(id==='home'&&menuEntryPending){menuEntryPending=false;prepareRichMenuEntry(richMenuAction());}
+      showScreen(id);
+    };
     boot();
   </script>
 </body>
