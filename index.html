@@ -110,8 +110,27 @@
         panel.append(form);
       }else{
         const hint=document.createElement('p');
-        hint.textContent='กดสแกนด้านล่าง แล้วอนุญาตให้ใช้กล้องและตำแหน่ง';
+        hint.textContent='สแกนรหัสมิเตอร์ แล้วกดส่งจากช่องแชท LINE';
         panel.append(hint);
+        const result=document.createElement('a');
+        result.className='btn full hidden';
+        result.textContent='กลับแชทพร้อมรหัสมิเตอร์';
+        const scan=document.createElement('button');
+        scan.className='btn full';
+        scan.textContent='เปิดตัวสแกน LINE';
+        scan.onclick=async ()=>{
+          try{
+            if(!liff.isApiAvailable('scanCodeV2'))throw Error('โปรดเปิดลิงก์นี้จากแอป LINE บนมือถือ');
+            const {value}=await liff.scanCodeV2();
+            const code=String(value||'').trim();
+            if(!code||code.length>160||/[\r\n]/.test(code))throw Error('รหัสมิเตอร์ใน QR ไม่ถูกต้อง');
+            result.href='https://line.me/R/oaMessage/%40007athnn/?'+encodeURIComponent('มิเตอร์ '+code);
+            result.classList.remove('hidden');
+            location.assign(result.href);
+          }catch(error){hint.textContent=error.message||'เปิดตัวสแกนไม่สำเร็จ ลองกดเปิดตัวสแกนอีกครั้ง';}
+        };
+        panel.append(scan,result);
+        if(!isPreview())void scan.onclick();
       }
       $('home').prepend(panel);
     }
